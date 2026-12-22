@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>준혁산 반응속도</title>
+<meta name="claude:search" content="준혁산 반응속도. 초록색으로 바뀌는 순간 화면을 눌러 반응속도를 재는 게임. 5번 측정해 평균과 최고 기록을 보여준다. 반응 시간 테스트, reaction time test.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* 화면 대부분을 신호판 하나로, 아래에 5칸 기록 */
+:root{--bg:#eef0f4;--fg:#161a23;--muted:#5d6475;--card:#fff;--line:#d5d9e3;
+--idle:#27324a;--wait:#c4302b;--go:#17c964;--early:#e8a317;--on:#fff;--ongo:#06210f}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f121a;--fg:#eef0f6;--muted:#9aa2b5;--card:#191e2a;--line:#2c3344;--idle:#2b3650;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f121a;--fg:#eef0f6;--muted:#9aa2b5;--card:#191e2a;--line:#2c3344;--idle:#2b3650;color-scheme:dark}
+html,body{height:100%}
+form{display:flex;gap:8px}
+input{flex:1;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg)}
+.btn{font:inherit;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+#chips{display:flex;flex-wrap:wrap;gap:6px}
+#rank{display:flex;flex-direction:column;gap:6px}
+#rank li{display:flex;justify-content:space-between;gap:8px;padding:8px 14px;color:var(--fg)}
+#rank li:first-child{border:2px solid var(--go);font-weight:700}
+body{background:var(--bg);color:var(--fg);font-family:"Space Grotesk",system-ui,sans-serif}
+main{box-sizing:border-box;min-height:100%;max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:12px;padding-block:14px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+h1{font-size:20px;margin:0}
+.best{color:var(--muted);font-variant-numeric:tabular-nums}
+#pad{flex:1;min-height:240px;border:0;border-radius:20px;background:var(--idle);color:var(--on);font:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+#pad:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
+#pad[data-s="wait"]{background:var(--wait)}
+#pad[data-s="go"]{background:var(--go);color:var(--ongo)}
+#pad[data-s="early"]{background:var(--early);color:var(--ongo)}
+#big{font-size:clamp(40px,13vw,76px);font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums;text-align:center}
+#sub{font-size:16px;text-align:center;line-height:1.5}
+ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 2px;text-align:center;font-variant-numeric:tabular-nums;color:var(--muted)}
+li.done{color:var(--fg);font-weight:700}
+:root{color-scheme:light}
+body{margin:0;font-size:14px}
+[hidden]{display:none!important}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>준혁산 반응속도</h1><span class="best" id="best">최고 평균 –</span></header>
+<form id="add"><input id="name" maxlength="10" placeholder="친구 이름" autocomplete="off" aria-label="친구 이름"><button class="btn">추가</button></form>
+<div id="chips"></div>
+<button id="pad" data-s="idle" aria-live="polite"><span id="big">시작</span><span id="sub">눌러서 시작하세요.<br>초록색이 되면 바로 누르면 됩니다.</span></button>
+<ol id="list" aria-label="이번 기록 (ms)"></ol>
+<ol id="rank" aria-label="순위"></ol>
+<button class="btn" id="reset" hidden>처음부터 다시</button>
+</main>
+<script>
+const $=id=>document.getElementById(id), pad=$('pad');
+const N=5;
+let players=[], turn=0, state='idle', times=[], timer=0, start=0, lock=0, best=null;
+try{best=Number(localStorage.getItem('rt-best'))||null}catch(e){}
+function show(s,big,sub){state=s;pad.dataset.s=s==='done'||s==='result'?'idle':s;$('big').textContent=big;$('sub').textContent=(players.length&&s!=='idle'&&!(s==='done'&&turn===players.length-1)?players[turn].name+' · ':'')+sub;roster()}
+const busy=()=>turn>0||times.length>0||['wait','go','early'].includes(state);
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+function roster(){
+  const locked=busy();
+  $('add').hidden=locked||players.length>=8;
+  $('chips').replaceChildren(...players.map((p,i)=>{
+    const b=el('button',p.name+(locked?(i===turn?' ◀':''):' ✕'),'btn');
+    b.type='button';b.disabled=locked;
+    if(!locked)b.setAttribute('aria-label',p.name+' 빼기');
+    b.onclick=()=>{players.splice(i,1);restart()};
+    return b;
+  }));
+  $('reset').hidden=!locked;
+  $('rank').replaceChildren(...players.filter(p=>p.avg).sort((a,b)=>a.avg-b.avg).map((p,i)=>{
+    const li=el('li','');li.append(el('span',`${i+1}위 ${p.name}`),el('span',p.avg+'ms'));return li;
+  }));
+}
+function idle(){
+  if(players.length)show('idle',players[turn].name+' 차례','눌러서 시작하세요');
+  else show('idle','시작','혼자 하려면 바로 누르고, 친구와 하려면 위에 이름을 추가하세요');
+}
+function restart(){clearTimeout(timer);turn=0;times=[];players.forEach(p=>delete p.avg);state='idle';draw();idle()}
+$('add').onsubmit=e=>{
+  e.preventDefault();
+  const n=$('name').value.trim();
+  if(!n||busy()||players.length>=8)return;
+  players.push({name:n});$('name').value='';restart();
+};
+$('reset').onclick=restart;
+function draw(){
+  $('list').innerHTML=Array.from({length:N},(_,i)=>times[i]!=null?`<li class="done">${times[i]}</li>`:`<li>${i+1}</li>`).join('');
+  $('best').textContent='최고 평균 '+(best?best+'ms':'–');
+}
+function arm(){
+  show('wait','기다려요','초록색이 될 때까지 누르지 마세요');
+  timer=setTimeout(()=>{
+    show('go','지금!','누르세요');
+    start=performance.now();
+    requestAnimationFrame(()=>{if(state==='go')start=performance.now()});
+  },1500+Math.random()*3000);
+}
+function press(){
+  const now=performance.now();
+  if(now<lock)return;
+  if(state==='idle'||state==='result'||state==='early')arm();
+  else if(state==='done'){
+    if(!players.length){times=[];draw();arm()}
+    else if(turn<players.length-1){turn++;times=[];draw();idle()}
+    else restart();
+  }
+  else if(state==='wait'){clearTimeout(timer);lock=now+400;show('early','너무 빨라요','눌러서 이번 회차를 다시 하세요')}
+  else{
+    const t=Math.max(1,Math.round(now-start));
+    times.push(t);lock=now+400;
+    if(times.length<N){show('result',t+'ms',`${times.length}/${N} 완료 · 눌러서 계속`)}
+    else{
+      const avg=Math.round(times.reduce((a,b)=>a+b,0)/N);
+      const record=!best||avg<best;
+      if(record){best=avg;try{localStorage.setItem('rt-best',avg)}catch(e){}}
+      lock=now+900;
+      if(!players.length)show('done',avg+'ms',`${record?'새 최고 기록! ':''}5회 평균 · 가장 빠른 기록 ${Math.min(...times)}ms · 눌러서 다시 도전`);
+      else{
+        players[turn].avg=avg;
+        if(turn<players.length-1)show('done',avg+'ms',`끝! 다음은 ${players[turn+1].name}. 휴대폰을 넘기고 누르세요`);
+        else{
+          const win=players.reduce((a,b)=>b.avg<a.avg?b:a);
+          show('done',players.length>1?win.name+' 우승':avg+'ms',`평균 ${win.avg}ms · 눌러서 새 판 시작`);
+        }
+      }
+    }
+    draw();
+  }
+}
+pad.addEventListener('pointerdown',e=>{if(e.button===0){e.preventDefault();press()}});
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||(e.target.tagName==='BUTTON'&&e.target!==pad))return;
+  if(e.code==='Space'||e.code==='Enter'){e.preventDefault();if(!e.repeat)press()}});
+draw();idle();
+</script>
+
+</body>
+</html>
